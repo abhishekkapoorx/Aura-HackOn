@@ -1,11 +1,22 @@
+# Python environments and generated files
 venv/
+.venv/
 __pycache__/
+*.py[cod]
 .vscode/
 
-
+# Local configuration
 .env
-.env.local
+.env.*
 
+# Frontend dependencies and build output
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/coverage/
+*.tsbuildinfo
+
+# Local datasets and model artifacts
 data/
 my_model/
 checkpoints/

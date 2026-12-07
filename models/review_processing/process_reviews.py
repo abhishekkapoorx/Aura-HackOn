@@ -200,8 +200,8 @@ positive_aspects = top_aspects(aspect_summary["Positive"])
 negative_aspects = top_aspects(aspect_summary["Negative"])
 
 # STEP 6: Use LangChain + Groq to give suggestions
-os.environ["GROQ_API_KEY"] = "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"  # Replace with your Groq key
-
+if not os.environ.get("GROQ_API_KEY"):
+    raise RuntimeError("Set GROQ_API_KEY before running review analysis.")
 llm = ChatGroq(model="llama3-70b-8192")
 
 prompt = PromptTemplate(

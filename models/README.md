@@ -10,6 +10,18 @@ A comprehensive AI-powered system for product authenticity verification, review 
 
 ---
 
+## YOLO Training Results
+
+The training run's plots and evaluation visualizations are available in [`my_model/train/`](my_model/train/).
+
+| Training metrics | Confusion matrix |
+| --- | --- |
+| ![YOLO training metrics](my_model/train/results.png) | ![YOLO confusion matrix](my_model/train/confusion_matrix.png) |
+
+| Precision-recall curve | F1 curve |
+| --- | --- |
+| ![YOLO precision-recall curve](my_model/train/PR_curve.png) | ![YOLO F1 curve](my_model/train/F1_curve.png) |
+
 ## Enhanced Counterfeit Detector
 
 The Enhanced Counterfeit Detector is a sophisticated AI system that analyzes product images to detect counterfeit items through multiple verification layers.

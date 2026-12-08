@@ -17,7 +17,7 @@ npm ci
 npm run dev
 ```
 
-Configure the required application environment variables in `frontend/.env.local` before connecting to AWS services. See [frontend/README.md](frontend/README.md) for frontend-specific details.
+The frontend reads the server-only `MONGODB_URI` from the repository-root `.env` for local development. Set `MONGODB_URI` in the hosting provider's secret environment configuration when deployed. See [frontend/README.md](frontend/README.md) for frontend-specific details.
 
 ## Models and services
 

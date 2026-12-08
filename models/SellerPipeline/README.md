@@ -1,4 +1,4 @@
-# Seller Pipeline - Aura Score Calculator 🌟
+# Seller Pipeline - Aura Score Calculator
 
 This directory contains the Seller Aura Score Calculator, which computes authenticity and trustworthiness scores for sellers based on their product performance metrics.
 
@@ -15,56 +15,45 @@ The **Seller Aura Score** represents the overall authenticity and trustworthines
 
 ## Features
 
-- ✅ **DynamoDB Integration** - Stores and retrieves seller, product, and analysis data
-- ✅ **Automated Score Calculation** - Processes all sellers and their products
-- ✅ **Risk Categorization** - Classifies sellers as low, medium, or high risk
-- ✅ **Consistency Bonus** - Rewards sellers with consistent product quality
-- ✅ **Comprehensive Reporting** - Generates detailed analytics reports
-- ✅ **Sample Data** - Includes test data for development and testing
+- **MongoDB Integration** - Stores and retrieves seller, product, and analysis data
+- **Automated Score Calculation** - Processes all sellers and their products
+- **Risk Categorization** - Classifies sellers as low, medium, or high risk
+- **Consistency Bonus** - Rewards sellers with consistent product quality
+- **Comprehensive Reporting** - Generates detailed analytics reports
 
 ## Installation
 
-1. **Install Dependencies**:
+Install the model dependencies from the repository root:
+
 ```bash
-pip install boto3 python-dotenv
+pip install -r models/requirements.txt
 ```
 
-2. **Configure AWS Credentials**:
-```bash
-aws configure
-# OR set environment variables:
-# export AWS_ACCESS_KEY_ID=your_access_key
-# export AWS_SECRET_ACCESS_KEY=your_secret_key
-# export AWS_DEFAULT_REGION=us-east-1
-```
+Set `MONGODB_URI` in the repository-root `.env` file. The calculator loads it from there or from the process environment. Optionally set `MONGODB_DB_NAME` to override the database name embedded in the URI.
 
 ## Usage
 
 ### Quick Start
 
 ```bash
-cd SellerPipeline
-python seller_aura_calculator.py
+python models/SellerPipeline/seller_aura_calculator.py
 ```
 
 The script provides an interactive menu:
 
-1. **Create/Check Tables** - Sets up required DynamoDB tables
-2. **Populate Sample Data** - Adds test data for development
-3. **Calculate All Seller Aura Scores** - Processes all sellers
-4. **Generate Aura Report** - Creates detailed analytics report
-5. **Exit** - Quit the application
+1. Check the MongoDB connection
+2. Calculate and save all seller aura scores
+3. Calculate scores and update seller records
+4. Generate an aura report
+5. Exit
 
 ### Programmatic Usage
 
 ```python
-from seller_aura_calculator import SellerAuraCalculator
+from models.SellerPipeline.seller_aura_calculator import SellerAuraCalculator
 
 # Initialize calculator
-calculator = SellerAuraCalculator(aws_region='us-east-1')
-
-# Create tables if needed
-calculator.create_tables_if_not_exist()
+calculator = SellerAuraCalculator()
 
 # Calculate scores for all sellers
 seller_scores = calculator.calculate_all_seller_aura_scores()
@@ -171,15 +160,14 @@ This script integrates with the existing counterfeit detection system by:
 
 1. **Reading Product Analysis Data** - Uses results from `enhanced_counterfeit_detector.py`
 2. **Processing Review Analytics** - Incorporates sentiment and fake review detection
-3. **Storing Results** - Saves calculated scores to DynamoDB for API access
+3. **Storing Results** - Saves calculated scores to MongoDB for API access
 4. **Generating Reports** - Creates analytics for business intelligence
 
 ## Error Handling
 
 The script includes robust error handling for:
 
-- AWS credential issues
-- DynamoDB table access problems
+- MongoDB connection or database access problems
 - Missing or malformed data
 - Network connectivity issues
 - Data type conversion errors

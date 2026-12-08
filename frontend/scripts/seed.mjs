@@ -1,28 +1,22 @@
-import { DynamoDBClient } from "@aws-sdk/client-dynamodb"
-import { DynamoDBDocumentClient, BatchWriteCommand } from "@aws-sdk/lib-dynamodb"
 import bcrypt from "bcrypt"
 import { config } from "dotenv"
+import mongoose from "mongoose"
+import { resolve } from "node:path"
 
-// Load environment variables
-config({ path: ".env.local" })
+config({ path: resolve(process.cwd(), "../.env") })
+config({ path: resolve(process.cwd(), ".env.local") })
 
-const AWS_REGION = process.env.AWS_REGION
-const AWS_ACCESS_KEY_ID = process.env.AWS_ACCESS_KEY_ID
-const AWS_SECRET_ACCESS_KEY = process.env.AWS_SECRET_ACCESS_KEY
-
-if(!AWS_REGION || !AWS_ACCESS_KEY_ID || !AWS_SECRET_ACCESS_KEY){
-    console.error("Env variables not found")
+if (!process.env.MONGODB_URI) {
+  throw new Error("MONGODB_URI is required to seed MongoDB.")
 }
-const client = new DynamoDBClient({
-  region: AWS_REGION || "us-east-1",
-  credentials: {
-    accessKeyId: AWS_ACCESS_KEY_ID || "",
-    secretAccessKey: AWS_SECRET_ACCESS_KEY || "",
-  },
-})
 
-const dynamoClient = DynamoDBDocumentClient.from(client)
-const TABLE_NAME = process.env.DYNAMODB_TABLE_NAME || "ProjectAura_Hackathon"
+function getDatabaseName(uri) {
+  if (process.env.MONGODB_DB_NAME) {
+    return process.env.MONGODB_DB_NAME
+  }
+  const uriDatabaseName = new URL(uri).pathname.split("/").filter(Boolean)[0]
+  return uriDatabaseName ? decodeURIComponent(uriDatabaseName) : "aura"
+}
 
 // --- MOCK SELLERS ---
 const mockSellers = [
@@ -480,7 +474,11 @@ function getAuraScoreRange(score) {
 }
 
 async function seedDatabase() {
-  console.log("🌱 Starting database seeding...")
+  console.log("Starting MongoDB seeding...")
+  await mongoose.connect(process.env.MONGODB_URI, {
+    dbName: getDatabaseName(process.env.MONGODB_URI),
+    serverSelectionTimeoutMS: 10000,
+  })
 
   const items = []
   const now = new Date().toISOString()
@@ -489,7 +487,7 @@ async function seedDatabase() {
   const defaultPassword = "password123"
   const hashedPassword = await bcrypt.hash(defaultPassword, 12)
 
-  // Transform sellers to DynamoDB items
+  // Transform sellers to the MongoDB document format.
   for (const seller of mockSellers) {
     const sellerItem = {
       PK: `SELLER#${seller.id}`,
@@ -542,7 +540,7 @@ async function seedDatabase() {
     items.push(sellerItem)
   }
 
-  // Transform products to DynamoDB items
+  // Transform products to the MongoDB document format.
   for (const product of mockProducts) {
     const productItem = {
       PK: `PRODUCT#${product.id}`,
@@ -667,41 +665,53 @@ async function seedDatabase() {
 
   items.push(stewardAnalytics)
 
-  // Batch write items to DynamoDB
-  const batchSize = 25 // DynamoDB batch write limit
-
-  for (let i = 0; i < items.length; i += batchSize) {
-    const batch = items.slice(i, i + batchSize)
-
-    const putRequests = batch.map(item => ({
-      PutRequest: { Item: item }
-    }))
-
-    const command = new BatchWriteCommand({
-      RequestItems: {
-        [TABLE_NAME]: putRequests
-      }
-    })
-
-    try {
-      await dynamoClient.send(command)
-      console.log(`✅ Batch ${Math.floor(i / batchSize) + 1} written successfully`)
-    } catch (error) {
-      console.error(`❌ Error writing batch ${Math.floor(i / batchSize) + 1}:`, error)
-    }
+  const collectionByEntityType = {
+    SELLER: "sellers",
+    PRODUCT: "products",
+    STEWARD_ANALYTICS: "steward_analytics",
   }
 
-  console.log(`🎉 Database seeding completed! ${items.length} items written to ${TABLE_NAME}`)
-  console.log("\n📋 Seeded Data Summary:")
+  const database = mongoose.connection.db
+  if (!database) {
+    throw new Error("MongoDB connection did not provide a database.")
+  }
+
+  for (const [entityType, collectionName] of Object.entries(collectionByEntityType)) {
+    const collectionItems = items.filter(item => item.EntityType === entityType)
+    if (collectionItems.length === 0) continue
+
+    await database.collection(collectionName).bulkWrite(
+      collectionItems.map(item => ({
+        replaceOne: {
+          filter: { _id: `${item.PK}#${item.SK}` },
+          replacement: { ...item, _id: `${item.PK}#${item.SK}` },
+          upsert: true,
+        },
+      })),
+      { ordered: true },
+    )
+  }
+
+  console.log(`MongoDB seeding completed: ${items.length} documents written.`)
+  console.log("\nSeeded Data Summary:")
   console.log(`- ${mockSellers.length} Sellers (password: ${defaultPassword})`)
   console.log(`- ${mockProducts.length} Products`)
   console.log("- 1 Steward Analytics Overview")
 
-  console.log("\n🔐 Test Login Credentials:")
+  console.log("\nTest Login Credentials:")
   mockSellers.forEach(seller => {
     console.log(`- Email: ${seller.email} | Password: ${defaultPassword}`)
   })
 }
 
 // Run the seeding
-seedDatabase().catch(console.error)
+seedDatabase()
+  .catch(error => {
+    console.error("MongoDB seeding failed:", error)
+    process.exitCode = 1
+  })
+  .finally(async () => {
+    if (mongoose.connection.readyState !== 0) {
+      await mongoose.disconnect()
+    }
+  })

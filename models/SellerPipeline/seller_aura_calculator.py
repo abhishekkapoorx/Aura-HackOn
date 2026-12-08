@@ -8,7 +8,6 @@ Aura represents the authenticity and trustworthiness of sellers and their produc
 Updated to work with the ProjectAura_Hackathon single-table design.
 """
 
-import boto3
 import json
 import logging
 import statistics
@@ -19,6 +18,10 @@ from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass, asdict
 import os
 import sys
+from pathlib import Path
+
+from dotenv import load_dotenv
+from pymongo import MongoClient
 
 # Add parent directory to path for imports
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -67,16 +70,28 @@ class SellerAuraCalculator:
     
     def __init__(self, aws_region: str = 'ap-south-1'):
         """
-        Initialize the calculator with DynamoDB connection
+        Initialize the calculator with MongoDB connection
         
         Args:
-            aws_region: AWS region for DynamoDB
+            aws_region: Retained for compatibility with existing callers.
         """
-        self.aws_region = aws_region
-        self.dynamodb = boto3.resource('dynamodb', region_name=aws_region)
-        
-        # Initialize table connection (single table design)
-        self.table = self.dynamodb.Table('ProjectAura_Hackathon')
+        load_dotenv(Path(__file__).resolve().parents[2] / ".env")
+        mongo_uri = os.environ.get("MONGODB_URI")
+        if not mongo_uri:
+            raise RuntimeError("MONGODB_URI is required to connect to MongoDB.")
+
+        self.mongo_client = MongoClient(mongo_uri, serverSelectionTimeoutMS=10000)
+        database_name = os.environ.get("MONGODB_DB_NAME")
+        self.database = (
+            self.mongo_client[database_name]
+            if database_name
+            else self.mongo_client.get_default_database(default="aura")
+        )
+        self.sellers = self.database[os.environ.get("SELLERS_COLLECTION", "sellers")]
+        self.products = self.database[os.environ.get("PRODUCTS_COLLECTION", "products")]
+        self.seller_aura_scores = self.database[
+            os.environ.get("SELLER_SCORES_COLLECTION", "seller_aura_scores")
+        ]
         
         # Scoring weights and thresholds
         self.weights = {
@@ -94,36 +109,21 @@ class SellerAuraCalculator:
             'low_risk': 0.8
         }
         
-    def check_table_exists(self):
-        """Check if the ProjectAura_Hackathon table exists"""
+    def check_database_connection(self):
+        """Check that the configured MongoDB database is reachable."""
         try:
-            self.table.load()
-            logger.info("✓ ProjectAura_Hackathon table exists")
+            self.database.command("ping")
+            logger.info("MongoDB connection is available")
             return True
         except Exception as e:
-            logger.error(f"Error accessing ProjectAura_Hackathon table: {str(e)}")
-            logger.error("Please ensure the table exists and you have proper permissions")
+            logger.error(f"Error connecting to MongoDB: {str(e)}")
             return False
     
     def get_all_sellers(self) -> List[Dict]:
-        """Retrieve all sellers from DynamoDB using single table design"""
+        """Retrieve all sellers from MongoDB."""
         try:
-            response = self.table.scan(
-                FilterExpression='begins_with(PK, :seller_prefix)',
-                ExpressionAttributeValues={':seller_prefix': 'SELLER#'}
-            )
-            sellers = response['Items']
-            
-            # Handle pagination
-            while 'LastEvaluatedKey' in response:
-                response = self.table.scan(
-                    FilterExpression='begins_with(PK, :seller_prefix)',
-                    ExpressionAttributeValues={':seller_prefix': 'SELLER#'},
-                    ExclusiveStartKey=response['LastEvaluatedKey']
-                )
-                sellers.extend(response['Items'])
-            
-            logger.info(f"Retrieved {len(sellers)} sellers from DynamoDB")
+            sellers = list(self.sellers.find({"EntityType": "SELLER"}))
+            logger.info(f"Retrieved {len(sellers)} sellers from MongoDB")
             return sellers
             
         except Exception as e:
@@ -131,29 +131,11 @@ class SellerAuraCalculator:
             return []
     
     def get_seller_products(self, seller_id: str) -> List[Dict]:
-        """Get all products for a specific seller using GSI1"""
+        """Get products for a specific seller."""
         try:
-            response = self.table.query(
-                IndexName='GSI1',
-                KeyConditionExpression='GSI1PK = :seller_key',
-                ExpressionAttributeValues={':seller_key': f'SELLER#{seller_id}'}
+            products = list(
+                self.products.find({"SellerId": seller_id, "EntityType": "PRODUCT"})
             )
-            
-            products = response['Items']
-            
-            # Handle pagination
-            while 'LastEvaluatedKey' in response:
-                response = self.table.query(
-                    IndexName='GSI1',
-                    KeyConditionExpression='GSI1PK = :seller_key',
-                    ExpressionAttributeValues={':seller_key': f'SELLER#{seller_id}'},
-                    ExclusiveStartKey=response['LastEvaluatedKey']
-                )
-                products.extend(response['Items'])
-            
-            # Filter only products (not seller data)
-            products = [p for p in products if p.get('EntityType') == 'PRODUCT']
-            
             return products
             
         except Exception as e:
@@ -169,7 +151,7 @@ class SellerAuraCalculator:
         # Extract existing aura trust ledger data
         aura_trust_ledger = product.get('AuraTrustLedger', {})
         
-        # Handle nested DynamoDB structure
+        # Support legacy DynamoDB-encoded records during the migration.
         if isinstance(aura_trust_ledger, dict) and 'PillarScores' in aura_trust_ledger:
             pillar_scores = aura_trust_ledger['PillarScores']
             diagnostic_factors = aura_trust_ledger.get('DiagnosticFactors', {})
@@ -326,37 +308,21 @@ class SellerAuraCalculator:
         )
     
     def save_seller_score(self, seller_score: SellerAuraScore) -> bool:
-        """Save seller aura score to DynamoDB"""
+        """Save or replace a seller's calculated aura score in MongoDB."""
         try:
-            # Convert dataclass to dict and handle Decimal conversion
             score_dict = asdict(seller_score)
-            
-            # Convert floats to Decimals for DynamoDB
-            for key, value in score_dict.items():
-                if isinstance(value, float):
-                    score_dict[key] = Decimal(str(round(value, 6)))
-                elif key == 'product_scores':
-                    # Handle nested product scores
-                    converted_products = []
-                    for product in value:
-                        converted_product = {}
-                        for pk, pv in product.items():
-                            if isinstance(pv, float):
-                                converted_product[pk] = Decimal(str(round(pv, 6)))
-                            else:
-                                converted_product[pk] = pv
-                        converted_products.append(converted_product)
-                    score_dict[key] = converted_products
-            
-            # Add table keys for single table design
             seller_key = f"SELLER_AURA#{seller_score.seller_id}"
+            score_dict["_id"] = f"{seller_key}#{seller_key}"
+            score_dict["SellerId"] = seller_score.seller_id
+            score_dict["EntityType"] = "SELLER_AURA"
             score_dict['PK'] = seller_key
             score_dict['SK'] = seller_key
-            score_dict['EntityType'] = 'SELLER_AURA'
-            score_dict['GSI1PK'] = f"AURA_SCORES#{seller_score.risk_category}"
-            score_dict['GSI1SK'] = f"SCORE#{int(seller_score.overall_seller_aura * 1000):04d}"
-            
-            self.table.put_item(Item=score_dict)
+
+            self.seller_aura_scores.replace_one(
+                {"_id": score_dict["_id"]},
+                score_dict,
+                upsert=True,
+            )
             return True
             
         except Exception as e:
@@ -368,38 +334,35 @@ class SellerAuraCalculator:
         try:
             seller_key = f"SELLER#{seller_score.seller_id}"
             
-            # Convert aura score to percentage for storage
             aura_percentage = int(seller_score.overall_seller_aura * 100)
-            
-            # Prepare update expression
-            update_expression = "SET AuraScore = :aura_score, " \
-                               "UpdatedAt = :updated_at, " \
-                               "TrustMetrics = :trust_metrics"
-            
-            expression_attribute_values = {
-                ':aura_score': Decimal(str(aura_percentage)),
-                ':updated_at': datetime.now().isoformat(),
-                ':trust_metrics': {
-                    'OverallAuraScore': Decimal(str(round(seller_score.overall_seller_aura, 3))),
-                    'AuthenticityScore': Decimal(str(round(seller_score.avg_authenticity_score, 3))),
-                    'QualityScore': Decimal(str(round(seller_score.avg_quality_score, 3))),
-                    'SimilarityScore': Decimal(str(round(seller_score.avg_similarity_score, 3))),
-                    'BrandConfidence': Decimal(str(round(seller_score.avg_brand_confidence, 3))),
-                    'ReviewSentiment': Decimal(str(round(seller_score.avg_review_sentiment, 3))),
-                    'ConsistencyBonus': Decimal(str(round(seller_score.consistency_bonus, 3))),
-                    'RiskCategory': seller_score.risk_category,
-                    'ProductCount': Decimal(str(seller_score.product_count)),
-                    'LastCalculated': seller_score.last_calculated
-                }
+
+            trust_metrics = {
+                'OverallAuraScore': round(seller_score.overall_seller_aura, 3),
+                'AuthenticityScore': round(seller_score.avg_authenticity_score, 3),
+                'QualityScore': round(seller_score.avg_quality_score, 3),
+                'SimilarityScore': round(seller_score.avg_similarity_score, 3),
+                'BrandConfidence': round(seller_score.avg_brand_confidence, 3),
+                'ReviewSentiment': round(seller_score.avg_review_sentiment, 3),
+                'ConsistencyBonus': round(seller_score.consistency_bonus, 3),
+                'RiskCategory': seller_score.risk_category,
+                'ProductCount': seller_score.product_count,
+                'LastCalculated': seller_score.last_calculated,
             }
-            
-            # Update the seller record
-            self.table.update_item(
-                Key={'PK': seller_key, 'SK': seller_key},
-                UpdateExpression=update_expression,
-                ExpressionAttributeValues=expression_attribute_values
+
+            result = self.sellers.update_one(
+                {"SellerId": seller_score.seller_id},
+                {
+                    "$set": {
+                        "AuraScore": aura_percentage,
+                        "UpdatedAt": datetime.now().isoformat(),
+                        "TrustMetrics": trust_metrics,
+                    }
+                },
             )
-            
+            if result.matched_count == 0:
+                logger.warning(f"Seller record not found for {seller_score.seller_id}")
+                return False
+
             logger.info(f"✓ Updated seller {seller_score.seller_id} with aura score {aura_percentage}")
             return True
             
@@ -565,27 +528,10 @@ class SellerAuraCalculator:
     def get_existing_seller_scores(self) -> List[SellerAuraScore]:
         """Retrieve existing seller aura scores from the database"""
         try:
-            response = self.table.scan(
-                FilterExpression='begins_with(PK, :aura_prefix)',
-                ExpressionAttributeValues={':aura_prefix': 'SELLER_AURA#'}
-            )
-            
-            existing_scores = response['Items']
-            
-            # Handle pagination
-            while 'LastEvaluatedKey' in response:
-                response = self.table.scan(
-                    FilterExpression='begins_with(PK, :aura_prefix)',
-                    ExpressionAttributeValues={':aura_prefix': 'SELLER_AURA#'},
-                    ExclusiveStartKey=response['LastEvaluatedKey']
-                )
-                existing_scores.extend(response['Items'])
-            
-            # Convert back to SellerAuraScore objects (simplified)
             seller_scores = []
-            for item in existing_scores:
+            for item in self.seller_aura_scores.find({"EntityType": "SELLER_AURA"}):
                 seller_score = SellerAuraScore(
-                    seller_id=item['seller_id'],
+                    seller_id=item.get('seller_id', item.get('SellerId', '')),
                     seller_name=item['seller_name'],
                     product_count=int(item['product_count']),
                     avg_authenticity_score=float(item['avg_authenticity_score']),
@@ -633,10 +579,10 @@ def main():
         choice = input("\nEnter your choice (1-5): ").strip()
         
         if choice == '1':
-            if calculator.check_table_exists():
-                print("✅ Table connection successful!")
+            if calculator.check_database_connection():
+                print("MongoDB connection successful!")
             else:
-                print("❌ Table connection failed!")
+                print("MongoDB connection failed!")
                 
         elif choice == '2':
             print("\n🔄 Calculating seller aura scores (saving separately)...")

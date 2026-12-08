@@ -1,30 +1,18 @@
 import { NextResponse } from "next/server"
-import { getDynamoClient, TABLE_NAME } from "@/lib/dynamodb"
-import { GetCommand } from "@aws-sdk/lib-dynamodb"
+import { connectToDatabase } from "@/lib/mongodb"
+import { AnalyticsModel, type MongoStewardAnalytics } from "@/lib/mongo-models"
 import type { StewardOverviewApiResponse, StewardOverview, SuspiciousSeller } from "@/lib/types"
-import { DynamoStewardAnalyticsItem } from "@/lib/dynamodb-schemas"
 
 export async function GET(): Promise<NextResponse<StewardOverviewApiResponse>> {
   try {
-    const dynamoClient = getDynamoClient()
-
-    const command = new GetCommand({
-      TableName: TABLE_NAME,
-      Key: {
-        PK: "STEWARD_ANALYTICS#OVERVIEW",
-        SK: "STEWARD_ANALYTICS#OVERVIEW",
-      },
-    })
-
-    const result = await dynamoClient.send(command)
-
-    if (!result.Item) {
+    await connectToDatabase()
+    const item = await AnalyticsModel.findOne({ AnalyticsId: "OVERVIEW" })
+      .lean<MongoStewardAnalytics>()
+      .exec()
+    if (!item) {
       return NextResponse.json({ error: "Steward analytics not found" }, { status: 404 })
     }
 
-    const item = result.Item as DynamoStewardAnalyticsItem
-
-    // Transform DynamoDB item to frontend format
     const stewardOverview: StewardOverview = {
       kpis: {
         totalFlagsActive: item.KPIs.TotalFlagsActive,

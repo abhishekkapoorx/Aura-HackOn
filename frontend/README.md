@@ -4,11 +4,13 @@ The AURA frontend is a Next.js application for customers, sellers, and trust ste
 
 ## Requirements
 
-- Node.js 18 or later
+- Node.js 20.19 or later
 - npm
-- AWS and authentication configuration for the services enabled in the application
+- MongoDB connection string
 
 ## Run locally
+
+Set `MONGODB_URI` in the repository-root `.env` file. The MongoDB connection is loaded server-side; do not use a `NEXT_PUBLIC_` prefix.
 
 From the repository root:
 
@@ -18,7 +20,31 @@ npm ci
 npm run dev
 ```
 
-Create `frontend/.env.local` with the environment variables required by the application before using AWS-backed features.
+The database name is read from the URI. If the URI does not include one, the app uses `aura`; set `MONGODB_DB_NAME` to override it.
+
+## Seed demo records
+
+```powershell
+npm run db:seed
+```
+
+This writes the sample sellers, products, and steward overview to MongoDB.
+
+## Import existing DynamoDB records
+
+The importer reads `MONGODB_URI` from the root `.env` and AWS credentials from the configured AWS credential chain or `models/.env`. It requires `AWS_REGION`; `DYNAMODB_TABLE_NAME` defaults to `ProjectAura_Hackathon`.
+
+Run a read-only dry run first:
+
+```powershell
+npm run db:import
+```
+
+Write and validate the imported records only when ready:
+
+```powershell
+npm run db:import -- --apply
+```
 
 ## Tests
 

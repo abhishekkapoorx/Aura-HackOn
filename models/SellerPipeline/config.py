@@ -4,21 +4,24 @@ Configuration settings for Seller Aura Calculator
 """
 
 import os
+from pathlib import Path
 from typing import Dict, Any
+
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 class Config:
     """Configuration class for Seller Aura Calculator"""
     
-    # AWS Configuration
-    AWS_REGION = os.getenv('AWS_DEFAULT_REGION', 'us-east-1')
-    AWS_ACCESS_KEY_ID = os.getenv('AWS_ACCESS_KEY_ID')
-    AWS_SECRET_ACCESS_KEY = os.getenv('AWS_SECRET_ACCESS_KEY')
+    # MongoDB Configuration
+    MONGODB_URI = os.getenv('MONGODB_URI')
+    MONGODB_DB_NAME = os.getenv('MONGODB_DB_NAME')
     
-    # DynamoDB Table Names
-    SELLERS_TABLE = os.getenv('SELLERS_TABLE', 'Sellers')
-    PRODUCTS_TABLE = os.getenv('PRODUCTS_TABLE', 'Products')
-    PRODUCT_ANALYSIS_TABLE = os.getenv('PRODUCT_ANALYSIS_TABLE', 'ProductAnalysis')
-    SELLER_SCORES_TABLE = os.getenv('SELLER_SCORES_TABLE', 'SellerScores')
+    # MongoDB Collection Names
+    SELLERS_COLLECTION = os.getenv('SELLERS_COLLECTION', 'sellers')
+    PRODUCTS_COLLECTION = os.getenv('PRODUCTS_COLLECTION', 'products')
+    SELLER_SCORES_COLLECTION = os.getenv('SELLER_SCORES_COLLECTION', 'seller_aura_scores')
     
     # Scoring Weights (must sum to 1.0 excluding penalty)
     SCORING_WEIGHTS = {
@@ -50,7 +53,7 @@ class Config:
     REPORT_BOTTOM_PERFORMERS_COUNT = int(os.getenv('REPORT_BOTTOM_PERFORMERS', 10))
     
     # Processing Configuration
-    BATCH_SIZE = int(os.getenv('BATCH_SIZE', 25))  # DynamoDB batch size
+    BATCH_SIZE = int(os.getenv('BATCH_SIZE', 500))  # MongoDB bulk write batch size
     MAX_RETRIES = int(os.getenv('MAX_RETRIES', 3))
     RETRY_DELAY = float(os.getenv('RETRY_DELAY', 1.0))
     
@@ -85,11 +88,10 @@ class Config:
             )
             validation_results['valid'] = False
         
-        # Check AWS credentials
-        if not (cls.AWS_ACCESS_KEY_ID and cls.AWS_SECRET_ACCESS_KEY):
+        if not cls.MONGODB_URI:
             validation_results['warnings'].append(
-                "AWS credentials not found in environment variables. "
-                "Make sure AWS CLI is configured or credentials are set."
+                "MONGODB_URI is not set. Configure it in the repository-root .env "
+                "or the process environment."
             )
         
         # Validate ranges
@@ -112,8 +114,8 @@ class Config:
         """Print current configuration"""
         print("🔧 Seller Aura Calculator Configuration")
         print("=" * 50)
-        print(f"AWS Region: {cls.AWS_REGION}")
-        print(f"Tables: {cls.SELLERS_TABLE}, {cls.PRODUCTS_TABLE}, {cls.PRODUCT_ANALYSIS_TABLE}, {cls.SELLER_SCORES_TABLE}")
+        print(f"MongoDB database: {cls.MONGODB_DB_NAME or 'URI default'}")
+        print(f"Collections: {cls.SELLERS_COLLECTION}, {cls.PRODUCTS_COLLECTION}, {cls.SELLER_SCORES_COLLECTION}")
         print()
         print("Scoring Weights:")
         for weight, value in cls.SCORING_WEIGHTS.items():
@@ -131,26 +133,17 @@ class Config:
 # Environment-specific configurations
 class DevelopmentConfig(Config):
     """Development environment configuration"""
-    SELLERS_TABLE = 'Dev_Sellers'
-    PRODUCTS_TABLE = 'Dev_Products'
-    PRODUCT_ANALYSIS_TABLE = 'Dev_ProductAnalysis'
-    SELLER_SCORES_TABLE = 'Dev_SellerScores'
+    MONGODB_DB_NAME = os.getenv('MONGODB_DB_NAME', 'aura_dev')
     LOG_LEVEL = 'DEBUG'
 
 class ProductionConfig(Config):
     """Production environment configuration"""
-    SELLERS_TABLE = 'Prod_Sellers'
-    PRODUCTS_TABLE = 'Prod_Products'
-    PRODUCT_ANALYSIS_TABLE = 'Prod_ProductAnalysis'
-    SELLER_SCORES_TABLE = 'Prod_SellerScores'
+    MONGODB_DB_NAME = os.getenv('MONGODB_DB_NAME', 'aura')
     LOG_LEVEL = 'WARNING'
 
 class TestConfig(Config):
     """Test environment configuration"""
-    SELLERS_TABLE = 'Test_Sellers'
-    PRODUCTS_TABLE = 'Test_Products'
-    PRODUCT_ANALYSIS_TABLE = 'Test_ProductAnalysis'
-    SELLER_SCORES_TABLE = 'Test_SellerScores'
+    MONGODB_DB_NAME = os.getenv('MONGODB_DB_NAME', 'aura_test')
     LOG_LEVEL = 'DEBUG'
     BATCH_SIZE = 5  # Smaller batch for testing
 
@@ -170,19 +163,17 @@ def get_config(environment: str = None) -> Config:
 
 # Sample .env file content for reference
 SAMPLE_ENV_CONTENT = """
-# AWS Configuration
-AWS_ACCESS_KEY_ID=your_access_key_here
-AWS_SECRET_ACCESS_KEY=your_secret_key_here
-AWS_DEFAULT_REGION=us-east-1
+# MongoDB Configuration
+MONGODB_URI=mongodb://localhost:27017/aura
+MONGODB_DB_NAME=aura
 
 # Environment
 ENVIRONMENT=development
 
-# Table Names (optional - will use defaults if not set)
-SELLERS_TABLE=Sellers
-PRODUCTS_TABLE=Products
-PRODUCT_ANALYSIS_TABLE=ProductAnalysis
-SELLER_SCORES_TABLE=SellerScores
+# Collection Names (optional - will use defaults if not set)
+SELLERS_COLLECTION=sellers
+PRODUCTS_COLLECTION=products
+SELLER_SCORES_COLLECTION=seller_aura_scores
 
 # Scoring Weights (optional - will use defaults if not set)
 WEIGHT_AUTHENTICITY=0.30
@@ -198,7 +189,7 @@ THRESHOLD_MEDIUM_RISK=0.6
 THRESHOLD_LOW_RISK=0.8
 
 # Processing Settings (optional)
-BATCH_SIZE=25
+BATCH_SIZE=500
 MAX_RETRIES=3
 LOG_LEVEL=INFO
 """

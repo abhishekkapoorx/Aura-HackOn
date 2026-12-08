@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
-import { getDynamoClient, TABLE_NAME } from "@/lib/dynamodb"
-import { GetCommand, QueryCommand } from "@aws-sdk/lib-dynamodb"
+import { connectToDatabase } from "@/lib/mongodb"
+import { ProductModel, SellerModel } from "@/lib/mongo-models"
 import type { SellerDashboardApiResponse, SellerDashboard } from "@/lib/types"
-import { DynamoSellerItem } from "@/lib/dynamodb-schemas"
 declare module "next-auth" {
   interface Session {
     user: {
@@ -25,37 +24,13 @@ export async function GET(): Promise<NextResponse<SellerDashboardApiResponse>> {
     }
 
     const sellerId = session.user.id
-    const dynamoClient = getDynamoClient()
-
-    // Get seller profile
-    const sellerCommand = new GetCommand({
-      TableName: TABLE_NAME,
-      Key: {
-        PK: `SELLER#${sellerId}`,
-        SK: `SELLER#${sellerId}`,
-      },
-    })
-
-    const sellerResult = await dynamoClient.send(sellerCommand)
-
-    if (!sellerResult.Item) {
+    await connectToDatabase()
+    const seller = await SellerModel.findOne({ SellerId: sellerId }).lean().exec()
+    if (!seller) {
       return NextResponse.json({ error: "Seller not found" }, { status: 404 })
     }
 
-    const seller = sellerResult.Item as DynamoSellerItem
-
-    // Get seller's products
-    const productsCommand = new QueryCommand({
-      TableName: TABLE_NAME,
-      IndexName: "GSI1",
-      KeyConditionExpression: "GSI1PK = :sellerId",
-      ExpressionAttributeValues: {
-        ":sellerId": `SELLER#${sellerId}`,
-      },
-    })
-
-    const productsResult = await dynamoClient.send(productsCommand)
-    const products = productsResult.Items?.filter((item) => item.EntityType === "PRODUCT") || []
+    const products = await ProductModel.find({ SellerId: sellerId }).lean().exec()
 
     // Transform to dashboard format
     const sellerDashboard: SellerDashboard = {

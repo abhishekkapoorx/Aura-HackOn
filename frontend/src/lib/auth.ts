@@ -1,9 +1,8 @@
 import type { NextAuthOptions } from "next-auth"
 import CredentialsProvider from "next-auth/providers/credentials"
 import bcrypt from "bcrypt"
-import { getDynamoClient, TABLE_NAME } from "./dynamodb"
-import { QueryCommand } from "@aws-sdk/lib-dynamodb"
-import { DynamoSellerItem } from "./dynamodb-schemas"
+import { connectToDatabase } from "./mongodb"
+import { SellerModel } from "./mongo-models"
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -19,36 +18,24 @@ export const authOptions: NextAuthOptions = {
         }
 
         try {
-          const dynamoClient = getDynamoClient()
-
-          // Query seller by email using GSI1
-          const command = new QueryCommand({
-            TableName: TABLE_NAME,
-            IndexName: "GSI1",
-            KeyConditionExpression: "GSI1PK = :email",
-            ExpressionAttributeValues: {
-              ":email": `SELLER_EMAIL#${credentials.email}`,
-            },
+          await connectToDatabase()
+          const seller = await SellerModel.findOne({
+            Email: credentials.email.trim().toLowerCase(),
           })
+            .select("+Email +HashedPassword")
+            .lean()
+            .exec()
 
-          const result = await dynamoClient.send(command)
-
-          if (!result.Items || result.Items.length === 0) {
-            console.log("No seller found with email:", credentials.email)
+          if (!seller) {
             return null
           }
 
-          const seller = result.Items[0] as DynamoSellerItem
-
-          // Verify password
           const isValidPassword = await bcrypt.compare(credentials.password, seller.HashedPassword)
 
           if (!isValidPassword) {
-            console.log("Invalid password for seller:", credentials.email)
             return null
           }
 
-          // Return user object
           return {
             id: seller.SellerId,
             name: seller.SellerDisplayName,

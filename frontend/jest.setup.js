@@ -54,42 +54,9 @@ jest.mock('next-auth/react', () => ({
   SessionProvider: ({ children }) => children,
 }))
 
-// Mock AWS SDK
-jest.mock('@aws-sdk/client-dynamodb', () => ({
-  DynamoDBClient: jest.fn(() => ({
-    send: jest.fn()
-  })),
-  GetItemCommand: jest.fn(),
-  PutItemCommand: jest.fn(),
-  QueryCommand: jest.fn(),
-  ScanCommand: jest.fn(),
-  UpdateItemCommand: jest.fn(),
-  DeleteItemCommand: jest.fn(),
-  BatchWriteItemCommand: jest.fn(),
-}))
-
-jest.mock('@aws-sdk/lib-dynamodb', () => ({
-  DynamoDBDocumentClient: {
-    from: jest.fn(() => ({
-      send: jest.fn()
-    }))
-  },
-  GetCommand: jest.fn(),
-  PutCommand: jest.fn(),
-  QueryCommand: jest.fn(),
-  ScanCommand: jest.fn(),
-  UpdateCommand: jest.fn(),
-  DeleteCommand: jest.fn(),
-  BatchWriteCommand: jest.fn(),
-}))
-
 // Mock environment variables
 process.env.NEXTAUTH_SECRET = 'test-secret'
 process.env.NEXTAUTH_URL = 'https://aura-amazon.vercel.app'
-process.env.AWS_REGION = 'us-east-1'
-process.env.AWS_ACCESS_KEY_ID = 'test-access-key'
-process.env.AWS_SECRET_ACCESS_KEY = 'test-secret-key'
-process.env.DYNAMODB_TABLE_NAME = 'test-table'
 process.env.TEST_API_URL = 'https://aura-amazon.vercel.app'
 process.env.E2E_BASE_URL = 'https://aura-amazon.vercel.app'
 

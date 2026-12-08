@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { getDynamoClient, TABLE_NAME } from "@/lib/dynamodb"
-import { GetCommand } from "@aws-sdk/lib-dynamodb"
-import { DynamoSellerItem, dynamoSellerToSellerDetail } from "@/lib/dynamodb-schemas"
+import { connectToDatabase } from "@/lib/mongodb"
+import { SellerModel } from "@/lib/mongo-models"
+import { mongoSellerToSellerDetail } from "@/lib/mongo-mappers"
 import type { SellerDetailApiResponse, CustomerReview } from "@/lib/types"
 
 export async function GET(
@@ -10,20 +10,9 @@ export async function GET(
 ): Promise<NextResponse<SellerDetailApiResponse>> {
   try {
     const { id } = await params
-    const dynamoClient = getDynamoClient()
-
-    // Get seller details
-    const sellerCommand = new GetCommand({
-      TableName: TABLE_NAME,
-      Key: {
-        PK: `SELLER#${id}`,
-        SK: `SELLER#${id}`,
-      },
-    })
-
-    const sellerResult = await dynamoClient.send(sellerCommand)
-
-    if (!sellerResult.Item) {
+    await connectToDatabase()
+    const seller = await SellerModel.findOne({ SellerId: id }).lean().exec()
+    if (!seller) {
       return NextResponse.json({ error: "Seller not found" }, { status: 404 })
     }
 
@@ -47,7 +36,7 @@ export async function GET(
       },
     ]
 
-    const sellerDetail = dynamoSellerToSellerDetail(sellerResult.Item as DynamoSellerItem)
+    const sellerDetail = mongoSellerToSellerDetail(seller)
     sellerDetail.recentReviews = mockReviews
 
     return NextResponse.json({ data: sellerDetail })
